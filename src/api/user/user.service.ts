@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 
 import { PrismaService } from '@prisma-datasource';
+import { coded, phoneDigits } from '../../shared/errors';
 import { UserUpdateInput } from './dto';
 import { User, UserSelect } from './model';
 
@@ -29,11 +30,14 @@ export class UserService {
     { select }: UserSelect,
   ): Promise<User> {
     if (data.phone) {
-      const taken = await this.prismaService.user.findFirst({
-        where: { phone: data.phone, NOT: { userId } },
-        select: { userId: true },
-      });
-      if (taken) throw new ConflictException('Phone number already in use');
+      // Digits only, same rule as signup (AuthService.assertPhoneAvailable).
+      const digits = phoneDigits(data.phone);
+      const taken = await this.prismaService.$queryRaw<{ user_id: number }[]>`
+        SELECT user_id FROM "user"
+        WHERE deleted_at IS NULL AND user_id <> ${userId}
+          AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') = ${digits}
+        LIMIT 1`;
+      if (taken.length > 0) throw coded(ConflictException, 'PHONE_TAKEN', 'Phone number already in use');
     }
     return (await this.prismaService.user.update({
       where: { userId },

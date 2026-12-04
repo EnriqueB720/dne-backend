@@ -20,6 +20,7 @@ import { SupplierService } from 'src/api/supplier/supplier.service';
 import { PrismaService } from '@prisma-datasource';
 import { EmailService } from '../email/email.service';
 import { GeoService } from '../geo/geo.service';
+import { coded, phoneDigits } from '../errors';
 
 /**
  * Session length. Short on purpose: the frontend renews the token every
@@ -102,15 +103,19 @@ export class AuthService {
       select: USER_PROFILE_SELECT,
     });
 
+    // Same error for unknown email and wrong password: don't reveal which
+    // emails have accounts.
     if (!user) {
-      throw new UnauthorizedException('Email is incorrect');
+      throw coded(UnauthorizedException, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
     const userPassword = await this.userService.findUserPassword(email);
 
     // OAuth-only accounts have no password — they must use social login.
     if (!userPassword) {
-      throw new UnauthorizedException(
+      throw coded(
+        UnauthorizedException,
+        'SOCIAL_LOGIN_ONLY',
         'This account uses social login. Continue with Google or GitHub.',
       );
     }
@@ -118,7 +123,7 @@ export class AuthService {
     const valid = await bcrypt.compare(password, userPassword);
 
     if (!valid) {
-      throw new UnauthorizedException('Invalid password');
+      throw coded(UnauthorizedException, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
     return user as unknown as User;
@@ -131,14 +136,37 @@ export class AuthService {
     return this.issueToken(user);
   }
 
+  /**
+   * One account per phone. Compares digits only, so "+506 8888-1234" and
+   * "+50688881234" are the same number. A bare country code ("+506", the
+   * form's prefill) is rejected rather than stored, or it would collide.
+   */
+  private async assertPhoneAvailable(phone: string | null | undefined, exceptUserId?: number) {
+    const digits = phoneDigits(phone);
+    if (digits.length < 8) {
+      throw coded(BadRequestException, 'PHONE_INVALID', 'Enter a valid phone number');
+    }
+    const rows = await this.prismaService.$queryRaw<{ user_id: number }[]>`
+      SELECT user_id FROM "user"
+      WHERE deleted_at IS NULL
+        AND regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') = ${digits}
+        AND (${exceptUserId ?? null}::int IS NULL OR user_id <> ${exceptUserId ?? null}::int)
+      LIMIT 1`;
+    if (rows.length > 0) {
+      throw coded(ConflictException, 'PHONE_TAKEN', 'Phone number already in use');
+    }
+  }
+
   async signup(input: SignUpInput, _select: UserSelect) {
     const existing = await this.prismaService.user.findUnique({
       where: { email: input.email },
       select: { userId: true },
     });
     if (existing) {
-      throw new ConflictException('User already exists');
+      throw coded(ConflictException, 'EMAIL_TAKEN', 'User already exists');
     }
+
+    await this.assertPhoneAvailable(input.phone);
 
     const role = (input.role ?? 'CUSTOMER').toUpperCase();
     if (role !== 'CUSTOMER' && role !== 'SUPPLIER') {
@@ -153,7 +181,7 @@ export class AuthService {
         input.companyName,
       );
       if (taken) {
-        throw new ConflictException('Company name already exists');
+        throw coded(ConflictException, 'COMPANY_TAKEN', 'Company name already exists');
       }
     }
 
@@ -424,15 +452,7 @@ const name = (profile.name?.trim() || profile.email.split('@')[0]).slice(0, 100)
 
     const role = input.role.toUpperCase();
 
-    if (input.phone) {
-      const phoneTaken = await this.prismaService.user.findFirst({
-        where: { phone: input.phone, NOT: { userId } },
-        select: { userId: true },
-      });
-      if (phoneTaken) {
-        throw new ConflictException('Phone number already in use');
-      }
-    }
+    if (input.phone) await this.assertPhoneAvailable(input.phone, userId);
 
     const base = {
       phone: input.phone ?? undefined,
