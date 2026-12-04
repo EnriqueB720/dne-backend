@@ -11,7 +11,8 @@ import { PrismaService } from '@prisma-datasource';
 import { GeoService, ProvinceResolution } from '../../shared/geo';
 import { ChatService } from '../chat/chat.service';
 import { EmbeddingService } from '../embedding/embedding.service';
-import { SupplierCategoriesInput, SupplierSearchInput, SupplierUpdateInput } from './dto';
+import { SkillDraftInput, SupplierCategoriesInput, SupplierSearchInput, SupplierUpdateInput } from './dto';
+import { coded } from '../../shared/errors';
 import { Supplier, SupplierSelect, SupplierStats } from './model';
 import { buildSupplierEmbeddingText } from './supplier-embedding.text';
 import {
@@ -425,17 +426,34 @@ export class SupplierService {
     return normalized;
   }
 
-  /** "Suggest with AI" on the profile form. Nothing is saved. */
-  public async suggestSkills(userId: number): Promise<string[]> {
+  /**
+   * "Suggest with AI" on the profile form. Nothing is saved. `draft` is the
+   * form's unsaved text; filled-in fields override the saved ones.
+   */
+  public async suggestSkills(userId: number, draft?: SkillDraftInput | null): Promise<string[]> {
     const supplierId = await this.supplierIdForUser(userId);
-    const supplier = await this.prismaService.supplier.findUniqueOrThrow({
+    const saved = await this.prismaService.supplier.findUniqueOrThrow({
       where: { supplierId },
       select: SEARCH_SOURCE_SELECT,
     });
-    if (!hasSkillDraftMaterial(supplier)) {
-      throw new BadRequestException('Add a description or some services first — the AI drafts skills from them');
+    const source = {
+      ...saved,
+      companyName: draft?.companyName?.trim() || saved.companyName,
+      tagline: draft?.tagline?.trim() || saved.tagline,
+      description: draft?.description?.trim() || saved.description,
+    };
+    if (!hasSkillDraftMaterial(source)) {
+      throw coded(
+        BadRequestException,
+        'SKILLS_NEED_PROFILE',
+        'Add a description or some services first — the AI drafts skills from them',
+      );
     }
-    return this.draftSkills(supplier);
+    const skills = await this.draftSkills(source);
+    if (skills.length === 0) {
+      throw coded(BadRequestException, 'SKILLS_EMPTY', 'The AI did not return any skills — try again');
+    }
+    return skills;
   }
 
   /** Contacts and reviews, for the supplier's own page. */

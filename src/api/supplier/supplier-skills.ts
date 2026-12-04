@@ -78,13 +78,21 @@ export function buildSkillDraftPrompt(s: SkillDraftSource): string {
  * in a code fence or a sentence, so look for the first `[...]` block.
  */
 export function parseSkillDraft(reply: string): string[] {
-  const match = reply.match(/\[[\s\S]*\]/);
-  if (!match) return [];
-  try {
-    const parsed: unknown = JSON.parse(match[0]);
-    if (!Array.isArray(parsed)) return [];
-    return normalizeSkills(parsed.filter((v): v is string => typeof v === 'string'));
-  } catch {
-    return [];
+  // Try the widest `[...]` first, then each `[` up to its nearest `]`, so a
+  // stray bracket in prose around the list doesn't break the JSON parse.
+  const candidates: string[] = [];
+  const widest = reply.match(/\[[\s\S]*\]/);
+  if (widest) candidates.push(widest[0]);
+  for (const m of reply.matchAll(/\[[^\[\]]*\]/g)) candidates.push(m[0]);
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (!Array.isArray(parsed)) continue;
+      const skills = normalizeSkills(parsed.filter((v): v is string => typeof v === 'string'));
+      if (skills.length > 0) return skills;
+    } catch {
+      // not JSON — try the next candidate
+    }
   }
+  return [];
 }
