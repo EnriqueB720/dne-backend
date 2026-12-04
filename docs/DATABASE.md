@@ -25,12 +25,12 @@ PostgreSQL 17 with the `vector` extension (pgvector). Schema source of truth:
 | `user` | Login identity. `is_customer` / `is_supplier` = account type, `is_admin` = permission. Social-login users have both type flags false until onboarding. |
 | `oauth_account` | Google/GitHub identities linked to a user. |
 | `password_reset_token` | Single-use 1 h reset tokens. |
-| `customer` | Anchor for a signed-in customer's reviews and contacts (no own data). Guests never get one. |
+| `customer` | Anchor for a signed-in user's reviews and contacts (no own data). Guests never get one. Supplier accounts get one on their first contact or review (`ContactService.ensureCustomerId`); `is_customer` is not changed. |
 | `supplier` | The business: name, description, skills, contacts, `province` (based in) + `service_provinces` (served, always includes `province`), `city`, `address`, `lat/lng`, rating cache, `verified_at`, `preferred_at` / `preferred_until`, `source` + `claimed_at`, `description_embedding vector(1536)`. |
 | `category` | Bilingual categories (`slug`, `name_es`, `name_en`, `icon`). Seeded by migrations — services AND material/product suppliers. |
 | `supplier_category` | Supplier ↔ category (1–5 per supplier, one `is_primary`). |
 | `service` | Services/products listed on a profile, optional `price_from` + free-text `price_unit`. |
-| `review` | 1–5 stars + text, **unique (customer_id, supplier_id)**. |
+| `review` | 1–5 stars + text, **unique (customer_id, supplier_id)**. Optional public owner reply: `supplier_response` + `supplier_responded_at` (migration `20261203000000_review_supplier_response`). |
 | `contact_event` | A customer (or guest device) reaching out to a supplier, by channel. Saved interactions, review prompts, analytics. |
 | `ai_conversation` / `ai_message` | Persisted AI chats (owner: `user_id`, else `device_id`). `providers_json` keeps the cards shown under a reply. |
 | `ai_usage_log` | One row per model call: model, tokens, estimated USD. |

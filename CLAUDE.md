@@ -15,6 +15,9 @@ and mark some as preferred.
 
 ## Rules that matter
 
+- **User-facing errors carry a code.** Throw `coded(Exception, 'CODE', 'English log text')`
+  (`src/shared/errors`); the frontend translates `errors.CODE`. Add new codes
+  to the frontend dictionaries too. See `docs/qa/2026-12-03-qa-round-1.md`.
 - **Never return or invent suppliers that aren't in the DB.** The chat shows
   exactly what `searchSuppliers` returns.
 - **AI calls go through `ChatService.send` only.** Claude first, Gemini
