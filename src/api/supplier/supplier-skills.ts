@@ -52,10 +52,12 @@ RULES:
 - 5 to 12 skills. Fewer is fine for a thin profile.
 - Use ONLY what the profile states or clearly implies. Never invent services.
 - Prefer specific over generic: "wedding cakes" beats "baking"; skip the bare category name.
-- Write each skill in the profile's language. If the profile mixes Spanish and English, use English.`;
+- Write EVERY skill in the language named on the last line of the profile ("Write the skills in …"), translating the profile's terms when they are in the other language. Never mix languages.`;
 
-/** Profile text the AI drafts from. */
-export function buildSkillDraftPrompt(s: SkillDraftSource): string {
+export type SkillLanguage = 'es' | 'en';
+
+/** Profile text the AI drafts from; the last line pins the output language. */
+export function buildSkillDraftPrompt(s: SkillDraftSource, language: SkillLanguage = 'es'): string {
   const lines = [`Business: ${s.companyName}`];
   if (s.tagline) lines.push(`Tagline: ${s.tagline}`);
   if (s.description) lines.push(`Description: ${s.description}`);
@@ -68,8 +70,11 @@ export function buildSkillDraftPrompt(s: SkillDraftSource): string {
     );
   }
   if (s.categories.length > 0) {
-    lines.push('Categories: ' + s.categories.map((c) => c.category.nameEs).join(', '));
+    lines.push(
+      'Categories: ' + s.categories.map((c) => (language === 'en' ? c.category.nameEn : c.category.nameEs)).join(', '),
+    );
   }
+  lines.push(`Write the skills in ${language === 'en' ? 'English' : 'Spanish'}.`);
   return lines.join('\n');
 }
 

@@ -300,7 +300,7 @@ type Query {
   searchSuppliers(data: SupplierSearchInput!): SupplierSearchResult!
   mySupplier: Supplier!
   mySupplierStats: SupplierStats!
-  suggestMySupplierSkills(draft: SkillDraftInput): [String!]!
+  suggestMySupplierSkills(draft: SkillDraftInput, language: String): [String!]!
   aiConversations(deviceId: String): [AiConversation!]!
   aiConversation(conversationId: String!, deviceId: String): AiConversation!
   aiMessages(conversationId: String!, deviceId: String): [AiMessage!]!

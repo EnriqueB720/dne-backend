@@ -102,8 +102,11 @@ export class SupplierResolver {
   public async suggestMySupplierSkills(
     @CurrentUser() user: IAuthUser,
     @Args('draft', { type: () => SkillDraftInput, nullable: true }) draft?: SkillDraftInput,
+    /** App language ('es' | 'en'): the skills are written in it. */
+    @Args('language', { nullable: true }) language?: string,
   ): Promise<string[]> {
-    return this.supplierService.suggestSkills(Number(user.sub), draft);
+    const lang = language === 'en' || language === 'es' ? language : null;
+    return this.supplierService.suggestSkills(Number(user.sub), draft, lang);
   }
 
   // ── Computed fields (inputs mapped in shared/decorators/graphql-fields.ts) ──
