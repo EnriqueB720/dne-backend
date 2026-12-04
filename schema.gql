@@ -235,6 +235,9 @@ type ReviewView {
   createdAt: DateTime!
   updatedAt: DateTime!
   isMine: Boolean!
+  supplierResponse: String
+  supplierRespondedAt: DateTime
+  canRespond: Boolean!
 }
 
 type ReviewPrompt {
@@ -297,7 +300,7 @@ type Query {
   searchSuppliers(data: SupplierSearchInput!): SupplierSearchResult!
   mySupplier: Supplier!
   mySupplierStats: SupplierStats!
-  suggestMySupplierSkills: [String!]!
+  suggestMySupplierSkills(draft: SkillDraftInput): [String!]!
   aiConversations(deviceId: String): [AiConversation!]!
   aiConversation(conversationId: String!, deviceId: String): AiConversation!
   aiMessages(conversationId: String!, deviceId: String): [AiMessage!]!
@@ -322,6 +325,12 @@ input SupplierSearchInput {
   lng: Float
   categorySlug: String
   limit: Int
+}
+
+input SkillDraftInput {
+  companyName: String
+  tagline: String
+  description: String
 }
 
 input AdminSupplierFilter {
@@ -354,6 +363,7 @@ type Mutation {
   adminSetSupplierVerified(supplierId: Int!, verified: Boolean!): Boolean!
   adminSetSupplierPreferred(data: AdminPreferredInput!): Boolean!
   saveReview(data: ReviewInput!): ReviewView!
+  respondToReview(data: ReviewResponseInput!): ReviewView!
   deleteReview(reviewId: Int!): Boolean!
   saveMyService(data: ServiceInput!): Service!
   deleteMyService(serviceId: Int!): Boolean!
@@ -437,6 +447,11 @@ input ReviewInput {
   text: String
 }
 
+input ReviewResponseInput {
+  reviewId: Int!
+  text: String!
+}
+
 input ServiceInput {
   serviceId: Int
   name: String!
@@ -469,4 +484,5 @@ input ChatTurnInput {
   province: String
   lat: Float
   lng: Float
+  language: String
 }
