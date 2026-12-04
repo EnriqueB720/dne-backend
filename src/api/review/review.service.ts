@@ -12,6 +12,8 @@ const REVIEW_VIEW_SELECT = {
   text: true,
   createdAt: true,
   updatedAt: true,
+  supplierResponse: true,
+  supplierRespondedAt: true,
   customerId: true,
   customer: { select: { user: { select: { name: true } } } },
 } as const;
@@ -30,7 +32,7 @@ export function shortName(full: string | null | undefined): string {
 export class ReviewService {
   constructor(private readonly prismaService: PrismaService) {}
 
-  private toView(row: ReviewRow, myCustomerId: number | null): ReviewView {
+  private toView(row: ReviewRow, myCustomerId: number | null, ownsSupplier = false): ReviewView {
     return {
       reviewId: row.reviewId,
       supplierId: row.supplierId,
@@ -40,6 +42,9 @@ export class ReviewService {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       isMine: myCustomerId != null && row.customerId === myCustomerId,
+      supplierResponse: row.supplierResponse ?? undefined,
+      supplierRespondedAt: row.supplierRespondedAt ?? undefined,
+      canRespond: ownsSupplier,
     };
   }
 
@@ -67,13 +72,14 @@ export class ReviewService {
 
   public async listForSupplier(supplierId: number, userId: number | null, limit = 50): Promise<ReviewView[]> {
     const myCustomerId = await this.customerIdFor(userId);
+    const owns = userId != null && (await this.ownsSupplier(userId, supplierId));
     const rows = await this.prismaService.review.findMany({
       where: { supplierId },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 100),
       select: REVIEW_VIEW_SELECT,
     });
-    return rows.map((r) => this.toView(r, myCustomerId));
+    return rows.map((r) => this.toView(r, myCustomerId, owns));
   }
 
   /**
@@ -81,10 +87,14 @@ export class ReviewService {
    * submit replaces the first — one review per customer per supplier.
    */
   public async upsert(userId: number, input: ReviewInput): Promise<ReviewView> {
-    const customerId = await this.customerIdFor(userId);
-    if (customerId == null) {
-      throw new BadRequestException('Only customer accounts can leave reviews');
-    }
+    // Created on first use so supplier accounts can review businesses they
+    // contacted (same anchor as ContactService.ensureCustomerId).
+    const { customerId } = await this.prismaService.customer.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+      select: { customerId: true },
+    });
 
     const supplier = await this.prismaService.supplier.findFirst({
       where: { supplierId: input.supplierId, deletedAt: null },
@@ -112,6 +122,35 @@ export class ReviewService {
     });
 
     return this.toView(row, customerId);
+  }
+
+  private async ownsSupplier(userId: number, supplierId: number): Promise<boolean> {
+    const supplier = await this.prismaService.supplier.findFirst({
+      where: { supplierId, userId, deletedAt: null },
+      select: { supplierId: true },
+    });
+    return supplier != null;
+  }
+
+  /**
+   * The business owner replies publicly to a review of their business.
+   * Blank text removes the reply. Ownership comes from the token.
+   */
+  public async respond(userId: number, reviewId: number, text: string): Promise<ReviewView> {
+    const review = await this.prismaService.review.findUnique({
+      where: { reviewId },
+      select: { supplierId: true },
+    });
+    if (!review || !(await this.ownsSupplier(userId, review.supplierId))) {
+      throw new NotFoundException('Review not found');
+    }
+    const reply = text.trim() || null;
+    const row = await this.prismaService.review.update({
+      where: { reviewId },
+      data: { supplierResponse: reply, supplierRespondedAt: reply ? new Date() : null },
+      select: REVIEW_VIEW_SELECT,
+    });
+    return this.toView(row, null, true);
   }
 
   public async remove(userId: number, reviewId: number): Promise<boolean> {

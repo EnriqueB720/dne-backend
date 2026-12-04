@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, UseGuards } from '@nestjs/common';
 import { Args, Context, Field, Float, InputType, Mutation, ObjectType, Resolver } from '@nestjs/graphql';
 import { Throttle } from '@nestjs/throttler';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Response } from 'express';
 
 import { CurrentUser } from '../../shared/decorators';
@@ -39,6 +39,12 @@ export class ChatTurnInput {
 
   @Field(() => Float, { nullable: true })
   lng?: number;
+
+  /** App language ('es' | 'en'). The reply is written in it. */
+  @IsOptional()
+  @IsIn(['es', 'en'])
+  @Field({ nullable: true })
+  language?: string;
 }
 
 @ObjectType()

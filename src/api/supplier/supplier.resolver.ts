@@ -6,7 +6,7 @@ import { CurrentUser, GraphQLFields, IGraphQLFields } from '@decorators';
 import { GeoService } from '../../shared/geo';
 import { JwtAuthGuard } from '../../shared/auth/guards';
 import { IAuthUser } from '../../shared/auth/model';
-import { SupplierCategoriesInput, SupplierSearchInput, SupplierUpdateInput } from './dto';
+import { SkillDraftInput, SupplierCategoriesInput, SupplierSearchInput, SupplierUpdateInput } from './dto';
 import { Supplier, SupplierSearchResult, SupplierSelect, SupplierStats } from './model';
 import { SupplierService } from './supplier.service';
 
@@ -99,8 +99,11 @@ export class SupplierResolver {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(JwtAuthGuard)
   @Query(() => [String])
-  public async suggestMySupplierSkills(@CurrentUser() user: IAuthUser): Promise<string[]> {
-    return this.supplierService.suggestSkills(Number(user.sub));
+  public async suggestMySupplierSkills(
+    @CurrentUser() user: IAuthUser,
+    @Args('draft', { type: () => SkillDraftInput, nullable: true }) draft?: SkillDraftInput,
+  ): Promise<string[]> {
+    return this.supplierService.suggestSkills(Number(user.sub), draft);
   }
 
   // ── Computed fields (inputs mapped in shared/decorators/graphql-fields.ts) ──

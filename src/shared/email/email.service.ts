@@ -35,6 +35,43 @@ export class EmailService {
   }
 
   /**
+   * Tells a supplier that someone opened their contact details. Called
+   * fire-and-forget from ContactService.log; failures are logged only.
+   */
+  public async sendNewContactNotice(to: string, notice: NewContactNotice): Promise<void> {
+    if (!this.resend) {
+      this.logger.warn(`Resend not configured — skipping new-contact email to ${to}`);
+      return;
+    }
+    const copy = newContactCopy(notice);
+    const url = notice.dashboardUrl;
+    try {
+      await this.resend.emails.send({
+        from: this.fromAddress,
+        to,
+        subject: copy.subject,
+        html: `<!doctype html>
+<html>
+<body style="font-family: -apple-system, sans-serif; max-width: 480px; margin: 40px auto; padding: 0 20px; color: #1c1917;">
+  <h2 style="font-size: 20px; margin-bottom: 12px;">${escapeHtml(copy.title)}</h2>
+  <p>${escapeHtml(copy.body)}</p>
+  <p style="margin: 28px 0;">
+    <a href="${url}" style="display: inline-block; padding: 12px 20px; background: #1c1917; color: #fff; border-radius: 10px; text-decoration: none; font-weight: 600;">${escapeHtml(copy.cta)}</a>
+  </p>
+</body>
+</html>`,
+        text: `${copy.title}
+
+${copy.body}
+
+${copy.cta}: ${url}`,
+      });
+    } catch (err) {
+      this.logger.warn(`Resend new-contact email failed for ${to}: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * Password reset email. Kept as a first-class method (not a generic
    * `send(subject, body)`) so the template lives with the flow that
    * owns it and can evolve without touching every caller.
@@ -64,6 +101,51 @@ export class EmailService {
       );
     }
   }
+}
+
+/** What a supplier is told when someone reaches out (see ContactService.log). */
+export interface NewContactNotice {
+  businessName: string;
+  /** Short display name ("Andrea R.") or null for a guest. */
+  customerName: string | null;
+  /** PHONE | WHATSAPP | EMAIL | WEBSITE | CHAT_CONTACT */
+  channel: string;
+  /** Link to the supplier's "Mi negocio" page. */
+  dashboardUrl: string;
+  language: 'es' | 'en';
+}
+
+const CHANNEL_LABELS: Record<string, { es: string; en: string }> = {
+  PHONE: { es: 'por teléfono', en: 'by phone' },
+  WHATSAPP: { es: 'por WhatsApp', en: 'on WhatsApp' },
+  EMAIL: { es: 'por correo', en: 'by email' },
+  WEBSITE: { es: 'en su sitio web', en: 'on your website' },
+  CHAT_CONTACT: { es: 'desde el chat de Solvo', en: 'from the Solvo chat' },
+};
+
+/** Names come from user input — never put them in HTML unescaped. */
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+function newContactCopy(n: NewContactNotice) {
+  const channel = CHANNEL_LABELS[n.channel]?.[n.language] ?? '';
+  if (n.language === 'en') {
+    const who = n.customerName ?? 'A visitor';
+    return {
+      subject: `New contact for ${n.businessName} on Solvo`,
+      title: 'Someone wants to reach you',
+      body: `${who} opened your contact details ${channel} on Solvo. They may call, write or message you soon.`,
+      cta: 'See your contacts',
+    };
+  }
+  const who = n.customerName ?? 'Un visitante';
+  return {
+    subject: `Nuevo contacto para ${n.businessName} en Solvo`,
+    title: 'Alguien quiere contactarle',
+    body: `${who} abrió sus datos de contacto ${channel} en Solvo. Es posible que le llame o le escriba pronto.`,
+    cta: 'Ver sus contactos',
+  };
 }
 
 // Templates kept inline for now — two email variants total, both under

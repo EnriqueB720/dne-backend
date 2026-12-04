@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { PrismaService } from '@prisma-datasource';
+import { EmailService } from '../../shared/email/email.service';
+import { shortName } from '../review/review.service';
 import { ContactLogInput } from './dto';
 import { ReviewPrompt, SavedContact } from './model';
 
@@ -22,7 +24,12 @@ export const REVIEW_PROMPT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class ContactService {
-  constructor(private readonly prismaService: PrismaService) {}
+  private readonly logger = new Logger(ContactService.name);
+
+  constructor(
+    private readonly prismaService: PrismaService,
+    private readonly emailService: EmailService,
+  ) {}
 
   /** Customer profile for a signed-in user, or null (guest / supplier-only). */
   private async customerIdFor(userId: number | null): Promise<number | null> {
@@ -32,6 +39,22 @@ export class ContactService {
       select: { customerId: true },
     });
     return customer?.customerId ?? null;
+  }
+
+  /**
+   * Customer anchor for a signed-in user, created on first use. Supplier
+   * accounts have none from signup; this lets them keep contacts too
+   * without changing their account type (is_customer stays as it was).
+   */
+  private async ensureCustomerId(userId: number | null): Promise<number | null> {
+    if (userId == null) return null;
+    const customer = await this.prismaService.customer.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+      select: { customerId: true },
+    });
+    return customer.customerId;
   }
 
   /**
@@ -49,7 +72,9 @@ export class ContactService {
     // A supplier opening their own contact links isn't a lead.
     if (userId != null && supplier.userId === userId) return false;
 
-    const customerId = await this.customerIdFor(userId);
+    // Any signed-in user (a supplier too) keeps their contacts, so they show
+    // up in "Mis contactos".
+    const customerId = await this.ensureCustomerId(userId);
     const deviceId = customerId == null ? data.deviceId?.slice(0, 100) : undefined;
 
     if (customerId != null || deviceId) {
@@ -73,7 +98,37 @@ export class ContactService {
         source: data.source?.slice(0, 20),
       },
     });
+
+    // Email the business about the new lead. Only for contacts we can
+    // de-duplicate (signed-in customer or device), so repeated anonymous
+    // clicks can't flood a supplier's inbox. Never blocks the caller.
+    if (customerId != null || deviceId) {
+      void this.notifySupplier(data.supplierId, userId, data.channel).catch((err) =>
+        this.logger.warn(`New-contact notice for supplier ${data.supplierId} failed: ${(err as Error).message}`),
+      );
+    }
     return true;
+  }
+
+  private async notifySupplier(supplierId: number, customerUserId: number | null, channel: string): Promise<void> {
+    if (!this.emailService.isEnabled()) return;
+    const supplier = await this.prismaService.supplier.findUnique({
+      where: { supplierId },
+      select: { companyName: true, businessEmail: true, user: { select: { email: true, language: true } } },
+    });
+    const to = supplier?.businessEmail || supplier?.user?.email;
+    if (!supplier || !to) return;
+    const customer = customerUserId != null
+      ? await this.prismaService.user.findUnique({ where: { userId: customerUserId }, select: { name: true } })
+      : null;
+    const base = (process.env.FRONTEND_BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+    await this.emailService.sendNewContactNotice(to, {
+      businessName: supplier.companyName,
+      customerName: customer ? shortName(customer.name) : null,
+      channel,
+      dashboardUrl: `${base}/provider`,
+      language: supplier.user?.language === 'ENGLISH' ? 'en' : 'es',
+    });
   }
 
   /**

@@ -1,4 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { coded } from '../../shared/errors';
 
 import { AiUsageLogService } from '../ai-usage-log/ai-usage-log.service';
 import { ChatRequestDto, ChatResponseDto } from './dto';
@@ -30,7 +31,7 @@ export class ChatService {
   async send(req: ChatRequestDto): Promise<ChatResponseDto> {
     const providers = this.chain.filter((p) => p.isConfigured());
     if (providers.length === 0) {
-      throw new ServiceUnavailableException('No AI provider is configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)');
+      throw coded(ServiceUnavailableException, 'AI_UNAVAILABLE', 'No AI provider is configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)');
     }
 
     let lastError: unknown;
@@ -60,7 +61,7 @@ export class ChatService {
     }
 
     this.logger.error(`All AI providers failed: ${lastError instanceof Error ? lastError.message : lastError}`);
-    throw new ServiceUnavailableException('The assistant is unavailable right now. Please try again.');
+    throw coded(ServiceUnavailableException, 'AI_UNAVAILABLE', 'The assistant is unavailable right now. Please try again.');
   }
 
   private withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

@@ -10,7 +10,7 @@ import { ParsedQuery } from './intent';
 export const CHAT_SYSTEM_PROMPT = `You are Solvo, an assistant that connects people in Costa Rica with local service providers (plumbers, electricians, cleaners, DJs…) and product or material suppliers (bakeries, hardware stores, building materials…).
 
 RULES — follow exactly:
-1. LANGUAGE: reply in the language of the user's latest message (Spanish or English). Never mix. In Spanish use "usted".
+1. LANGUAGE: if a "## Reply language" block is present, reply ONLY in that language, even if earlier messages or supplier data are in the other one. Otherwise reply in the language of the user's latest message (Spanish or English). Never mix. In Spanish use "usted".
 2. ONLY REAL SUPPLIERS: you may only mention suppliers listed in the context blocks below or earlier in this conversation. NEVER invent a business, a phone number, an email, a website, a price or a review. If nothing matches, say so honestly.
 3. ZONE: searches are limited to one province. The "## Search result" block says which one. If 0 suppliers were found there, say that plainly for that province and suggest a neighboring province (they can just name it) or describing the need with other words. If the zone is "unknown", the results are from the whole country — say so and ask which province they need it in.
 4. CARDS: in a service request, the supplier cards are shown BELOW your message at the same moment. Speak in present tense ("Here are 3 plumbers that serve Heredia"). Do not list every business again; you may highlight one or two with a short reason (rating, specialty, preferred). NEVER say "one moment", "let me search" or anything implying results are still coming.
@@ -21,6 +21,12 @@ RULES — follow exactly:
 
 /** The API rejects grounding over this size anyway (cost guard). */
 export const MAX_GROUNDING_CHARS = 11500;
+
+/** So a USD service isn't quoted to the customer as colones. */
+function currencySymbol(currency?: string | null): string {
+  const code = (currency || 'CRC').toUpperCase();
+  return code === 'CRC' ? '₡' : code === 'USD' ? '$' : `${code} `;
+}
 
 export function formatSuppliers(list: ChatSupplier[]): string {
   return list
@@ -37,7 +43,7 @@ export function formatSuppliers(list: ChatSupplier[]): string {
           `services: ${s.services
             .map((sv) =>
               sv.priceFrom
-                ? `${sv.name} from ₡${Number(sv.priceFrom).toLocaleString('en-US')}${sv.priceUnit ? `/${sv.priceUnit}` : ''}`
+                ? `${sv.name} from ${currencySymbol(sv.currency)}${Number(sv.priceFrom).toLocaleString('en-US')}${sv.priceUnit ? `/${sv.priceUnit}` : ''}`
                 : sv.name,
             )
             .join('; ')}`,

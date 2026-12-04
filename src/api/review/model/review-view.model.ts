@@ -32,4 +32,15 @@ export class ReviewView {
   /** True when the signed-in caller wrote it. */
   @Field()
   isMine: boolean;
+
+  /** The business owner's public reply, if any. */
+  @Field({ nullable: true })
+  supplierResponse?: string;
+
+  @Field({ nullable: true })
+  supplierRespondedAt?: Date;
+
+  /** True when the signed-in caller owns the reviewed business (can reply). */
+  @Field()
+  canRespond: boolean;
 }

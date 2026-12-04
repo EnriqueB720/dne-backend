@@ -39,6 +39,16 @@ export interface ChatTurnInput {
   /** Device position. Used only when nothing else says where. */
   lat?: number | null;
   lng?: number | null;
+  /** App language picked in the UI ('es' | 'en'); the reply is forced into it. */
+  language?: string | null;
+}
+
+/** Per-turn grounding line that pins the reply language to the UI's. */
+function replyLanguageBlock(language?: string | null): string {
+  const lang = language?.toLowerCase();
+  if (lang === 'en') return '\n\n## Reply language\nEnglish. Reply in English.';
+  if (lang === 'es') return '\n\n## Reply language\nSpanish (usted). Reply in Spanish.';
+  return '';
 }
 
 export interface ChatTurnReply {
@@ -101,7 +111,7 @@ export class ChatTurnService {
       const messages: ChatMessageDto[] = [...ctx.history, { role: 'user', content: text }];
       const res = await this.chat.send({
         messages,
-        system: grounding.slice(0, MAX_GROUNDING_CHARS),
+        system: grounding.slice(0, MAX_GROUNDING_CHARS) + replyLanguageBlock(input.language),
         cachedSystem: CHAT_SYSTEM_PROMPT,
         userId,
       });

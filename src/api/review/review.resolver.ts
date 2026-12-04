@@ -5,7 +5,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '@decorators';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../shared/auth/guards';
 import { IAuthUser } from '../../shared/auth/model';
-import { ReviewInput } from './dto';
+import { ReviewInput, ReviewResponseInput } from './dto';
 import { ReviewView } from './model/review-view.model';
 import { ReviewService } from './review.service';
 
@@ -32,6 +32,17 @@ export class ReviewResolver {
     @CurrentUser() user: IAuthUser,
   ): Promise<ReviewView> {
     return this.reviewService.upsert(Number(user.sub), data);
+  }
+
+  /** The business owner's public reply to a review. Blank text removes it. */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseGuards(JwtAuthGuard)
+  @Mutation(() => ReviewView)
+  public async respondToReview(
+    @Args('data') data: ReviewResponseInput,
+    @CurrentUser() user: IAuthUser,
+  ): Promise<ReviewView> {
+    return this.reviewService.respond(Number(user.sub), data.reviewId, data.text);
   }
 
   @UseGuards(JwtAuthGuard)
