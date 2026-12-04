@@ -19,6 +19,7 @@ import {
   SKILL_DRAFT_SYSTEM_PROMPT,
   SkillDraftSource,
   buildSkillDraftPrompt,
+  type SkillLanguage,
   hasSkillDraftMaterial,
   normalizeSkills,
   parseSkillDraft,
@@ -430,7 +431,11 @@ export class SupplierService {
    * "Suggest with AI" on the profile form. Nothing is saved. `draft` is the
    * form's unsaved text; filled-in fields override the saved ones.
    */
-  public async suggestSkills(userId: number, draft?: SkillDraftInput | null): Promise<string[]> {
+  public async suggestSkills(
+    userId: number,
+    draft?: SkillDraftInput | null,
+    language?: SkillLanguage | null,
+  ): Promise<string[]> {
     const supplierId = await this.supplierIdForUser(userId);
     const saved = await this.prismaService.supplier.findUniqueOrThrow({
       where: { supplierId },
@@ -449,7 +454,8 @@ export class SupplierService {
         'Add a description or some services first — the AI drafts skills from them',
       );
     }
-    const skills = await this.draftSkills(source);
+    // The app language picked in the UI; without it, the owner's saved language.
+    const skills = await this.draftSkills(source, language ?? (await this.ownerLanguage(supplierId)));
     if (skills.length === 0) {
       throw coded(BadRequestException, 'SKILLS_EMPTY', 'The AI did not return any skills — try again');
     }
@@ -512,7 +518,7 @@ export class SupplierService {
 
     if (supplier.skills.length === 0 && hasSkillDraftMaterial(supplier)) {
       try {
-        const drafted = await this.draftSkills(supplier);
+        const drafted = await this.draftSkills(supplier, await this.ownerLanguage(supplierId));
         if (drafted.length > 0) {
           // Only if still empty — the supplier may have saved their own meanwhile.
           const { count } = await this.prismaService.supplier.updateMany({
@@ -535,10 +541,19 @@ export class SupplierService {
     );
   }
 
-  private async draftSkills(supplier: SkillDraftSource): Promise<string[]> {
+  /** The supplier owner's saved app language ('es' unless set to English). */
+  private async ownerLanguage(supplierId: number): Promise<SkillLanguage> {
+    const owner = await this.prismaService.supplier.findUnique({
+      where: { supplierId },
+      select: { user: { select: { language: true } } },
+    });
+    return owner?.user?.language === 'ENGLISH' ? 'en' : 'es';
+  }
+
+  private async draftSkills(supplier: SkillDraftSource, language: SkillLanguage): Promise<string[]> {
     const res = await this.chatService.send({
       system: SKILL_DRAFT_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: buildSkillDraftPrompt(supplier) }],
+      messages: [{ role: 'user', content: buildSkillDraftPrompt(supplier, language) }],
     });
     return parseSkillDraft(res.content);
   }
